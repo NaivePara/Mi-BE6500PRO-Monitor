@@ -1,0 +1,1103 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e44c313..044ab6f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,21 @@
+ 
+ 本文件记录 Mi BE6500 Pro Monitor 的重要功能、修复和兼容性变更。
+ 
++## [1.1.1] - 2026-12-29
++
++### 新增
++
++- 新增四个 2.5G 网口的链路状态、协商速率与实时上下行吞吐显示，数据来自
++  `ssdk_sh` 的硬件 MIB 计数器，随原有 10 秒采样周期更新。
++- 新增 `wifi0` / `wifi1` 两路 WiFi 射频温度采集（`thermaltool -i wifiX -get`），
++  并并入温度分区、峰值温度和顶部摘要。
++- Web 面板新增“网口速率”区块，显示四个口的链路速率、实时收发速率和总吞吐历史曲线。
++
++### 说明
++
++- 基于 [MisakaXeon/Mi-BE6500PRO-Monitor](https://github.com/MisakaXeon/Mi-BE6500PRO-Monitor)
++  v1.1.0 修改，感谢原作者。新增采集全部为只读命令，不修改网卡协商或驱动设置。
++
+ ## [1.1.0] - 2026-07-16
+ 
+ ### 修复
+diff --git a/CHANGELOG_EN.md b/CHANGELOG_EN.md
+index 17812d5..3e1b31d 100644
+--- a/CHANGELOG_EN.md
++++ b/CHANGELOG_EN.md
+@@ -4,6 +4,24 @@ English | [简体中文](CHANGELOG.md)
+ 
+ This file records notable features, fixes, and compatibility changes for Mi BE6500 Pro Monitor.
+ 
++## [1.1.1] - 2026-12-29
++
++### Added
++
++- Link state, negotiated speed, and live RX/TX throughput for the four 2.5G Ethernet
++  ports, read from `ssdk_sh` hardware MIB counters on the existing 10-second cadence.
++- Two Wi-Fi radio temperatures (`wifi0` / `wifi1`) from
++  `thermaltool -i wifiX -get`, merged into the temperature chart, peak temperature,
++  and summary cards.
++- A new "Port speed" dashboard panel with per-port link speeds, live rates, and a
++  total-throughput history chart.
++
++### Notes
++
++- Based on [MisakaXeon/Mi-BE6500PRO-Monitor](https://github.com/MisakaXeon/Mi-BE6500PRO-Monitor)
++  v1.1.0 by MisakaXeon; thanks to the original author. All added collection uses
++  read-only commands and does not change link negotiation or driver settings.
++
+ ## [1.1.0] - 2026-07-16
+ 
+ ### Fixed
+diff --git a/FORK_NOTES.md b/FORK_NOTES.md
+new file mode 100644
+index 0000000..ec545cb
+--- /dev/null
++++ b/FORK_NOTES.md
+@@ -0,0 +1,32 @@
++# 本分支说明
++
++本分支基于 [MisakaXeon/Mi-BE6500PRO-Monitor](https://github.com/MisakaXeon/Mi-BE6500PRO-Monitor)
++**v1.1.0** 修改，原作者为 **MisakaXeon**，遵循 MIT 许可证。
++
++## 新增内容
++
++- 四个 2.5G 网口的链路状态、协商速率、实时收发速率（`ssdk_sh mib counter`）。
++- `wifi0` / `wifi1` 两路 WiFi 射频温度（`thermaltool -i wifiX -get`）。
++- 面板新增「网口速率」区块：每口链速、实时上下行、总吞吐历史曲线。
++- WiFi 温度并入温度分区图、峰值温度和顶部摘要。
++- 最低 Go 版本调整为 1.22，便于在常见发行版上直接构建。
++
++所有新增采集均为只读命令，不修改网卡协商、驱动或系统配置。
++
++## 发布到自己的 GitHub
++
++1. 在 GitHub 上 Fork 原项目，或用本目录新建仓库；请保留 `LICENSE`、README 的作者署名和链接。
++2. 把本目录的文件覆盖到仓库，提交并推送。
++3. 仓库内的 GitHub Actions 会重新编译 `bin/router-monitor_linux_arm64` 并刷新 `checksums.txt`。
++4. 若希望路由器在线更新指向自己的仓库，请把 `scripts/update.sh` 和 `scripts/install.sh`
++   中的默认更新地址改成自己的 GitHub 仓库；不改也能继续从原项目更新（但会覆盖本分支改动）。
++
++## 构建
++
++```sh
++go test ./...
++CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
++  -trimpath -ldflags="-s -w -X main.version=$(cat VERSION)" \
++  -o bin/router-monitor_linux_arm64 .
++sh scripts/generate_checksums.sh
++```
+diff --git a/README.md b/README.md
+index 10f0600..400f1d4 100644
+--- a/README.md
++++ b/README.md
+@@ -6,8 +6,8 @@
+ 二进制提供 CPU、内存和温度采集、JSON 接口以及内嵌的响应式 Web 面板。
+ 
+ > [!NOTE]
+-> **最新版本：v1.1.0** - 修复长时间运行后 Web 面板和 `/metrics.json` 响应缓慢的问题，
+-> 并新增带 SHA-256 校验与失败回滚的在线更新。查看[完整更新日志](CHANGELOG.md)。
++> **最新版本：v1.1.1** - 在 v1.1.0 基础上新增四个网口的速率监控与 `wifi0`/`wifi1`
++> 两路 WiFi 温度采集。查看[完整更新日志](CHANGELOG.md)。
+ 
+ > [!CAUTION]
+ > 本项目仅支持并仅在小米 BE6500 Pro 上完成验证。其他路由器的 thermal zone
+@@ -17,8 +17,10 @@
+ ## 功能
+ 
+ - 每隔指定秒数采集 CPU、内存和所有可读取的 thermal zone
++- 采集 `wifi0` / `wifi1` 两路 WiFi 射频温度，并入温度分区与峰值温度
++- 采集四个 2.5G 网口的链路状态、协商速率和实时上下行吞吐（SSDK 硬件 MIB 计数）
+ - 内嵌深色响应式 Web 面板，桌面与手机浏览器均可使用
+-- ECharts 动态折线图、温度分区图和悬停详情
++- ECharts 动态折线图、温度分区图、网口速率区块和悬停详情
+ - `GET /metrics.json` JSON 数据接口
+ - `GET /health` 健康检查接口
+ - `rmmon` 交互式管理菜单
+@@ -157,7 +159,7 @@ CDN 缓存不一致，不能替代对 GitHub 仓库本身的信任。脚本默
+ 
+ ## 从源码构建
+ 
+-需要 Go 1.26 或兼容版本：
++需要 Go 1.22 或兼容版本：
+ 
+ ```sh
+ go test ./...
+@@ -178,3 +180,9 @@ Web 面板通过 `go:embed` 编译进二进制，无需在路由器上单独部
+ ## 许可证
+ 
+ [MIT](LICENSE)
++
++## 来源与致谢
++
++本项目基于 [MisakaXeon/Mi-BE6500PRO-Monitor](https://github.com/MisakaXeon/Mi-BE6500PRO-Monitor)
++v1.1.0 修改，原作者为 **MisakaXeon**，遵循 MIT 许可证。本分支在原项目基础上补充了
++网口速率与两路 WiFi 温度监控，感谢原作者打下的基础。
+diff --git a/README_EN.md b/README_EN.md
+index d9e4a01..f899522 100644
+--- a/README_EN.md
++++ b/README_EN.md
+@@ -7,8 +7,8 @@ One static ARM64 binary collects CPU, memory, and thermal data while serving a
+ JSON API and an embedded responsive web dashboard.
+ 
+ > [!NOTE]
+-> **Latest release: v1.1.0** - Fixes slow dashboard and `/metrics.json` responses
+-> after long runtimes and adds online updates with SHA-256 verification and rollback.
++> **Latest release: v1.1.1** - Adds four-port link/throughput monitoring and
++> `wifi0`/`wifi1` radio temperatures on top of v1.1.0.
+ > See the [full changelog](CHANGELOG_EN.md).
+ 
+ > [!CAUTION]
+@@ -21,8 +21,11 @@ JSON API and an embedded responsive web dashboard.
+ ## Features
+ 
+ - Configurable CPU, memory, and thermal zone sampling
++- Two Wi-Fi radio temperatures (`wifi0` / `wifi1`) included in the temperature charts
++- Link state, negotiated speed, and live RX/TX throughput for all four 2.5G ports
++  (SSDK hardware MIB counters)
+ - Embedded responsive dark dashboard for desktop and mobile browsers
+-- Dynamic ECharts timelines, temperature chart, and hover details
++- Dynamic ECharts timelines, temperature chart, port-speed panel, and hover details
+ - `GET /metrics.json` JSON metrics endpoint
+ - `GET /health` health endpoint
+ - Interactive `rmmon` management menu
+@@ -138,7 +141,7 @@ Run `rmmon`, select `12. Uninstall`, and type `YES` when prompted.
+ 
+ ## Build from source
+ 
+-Go 1.26 or a compatible version is required:
++Go 1.22 or newer is required:
+ 
+ ```sh
+ go test ./...
+@@ -161,3 +164,9 @@ public Internet. The installer downloads and executes code as root, so review
+ ## License
+ 
+ [MIT](LICENSE)
++
++## Credits
++
++This fork is based on [MisakaXeon/Mi-BE6500PRO-Monitor](https://github.com/MisakaXeon/Mi-BE6500PRO-Monitor)
++v1.1.0 by **MisakaXeon** (MIT License). It adds Ethernet port throughput and
++two Wi-Fi radio temperatures. Thanks to the original author for the solid base.
+diff --git a/VERSION b/VERSION
+index 9084fa2..524cb55 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-1.1.0
++1.1.1
+diff --git a/go.mod b/go.mod
+index 469b869..986ff26 100644
+--- a/go.mod
++++ b/go.mod
+@@ -1,3 +1,3 @@
+ module router-monitor
+ 
+-go 1.26
++go 1.22
+diff --git a/main.go b/main.go
+index 2a77454..95ecc67 100644
+--- a/main.go
++++ b/main.go
+@@ -12,8 +12,11 @@ import (
+ 
+ func startCollector(store *Store, interval time.Duration, procRoot, thermalRoot string) {
+ 	var previousCPU CPUStat
++	var previousNetwork networkSample
+ 	for {
+ 		snapshot, nextCPU := collectOnceWithPreviousCPU(procRoot, thermalRoot, previousCPU)
++		snapshot.Network, previousNetwork = collectNetwork(previousNetwork, time.Now(), runCommand)
++		snapshot.WifiTemperatures = collectWifiTemperatures(runCommand)
+ 		snapshot.RefreshIntervalSeconds = int64(interval.Seconds())
+ 		store.Set(snapshot)
+ 		previousCPU = nextCPU
+diff --git a/metrics.go b/metrics.go
+index cd09acb..5896326 100644
+--- a/metrics.go
++++ b/metrics.go
+@@ -43,12 +43,14 @@ type ThermalZone struct {
+ }
+ 
+ type Snapshot struct {
+-	Time                   int64         `json:"time"`
+-	RefreshIntervalSeconds int64         `json:"refresh_interval_seconds"`
+-	CPU                    CPUInfo       `json:"cpu"`
+-	Memory                 MemoryInfo    `json:"memory"`
+-	Temperatures           []ThermalZone `json:"temperatures"`
+-	Error                  string        `json:"error,omitempty"`
++	Time                   int64             `json:"time"`
++	RefreshIntervalSeconds int64             `json:"refresh_interval_seconds"`
++	CPU                    CPUInfo           `json:"cpu"`
++	Memory                 MemoryInfo        `json:"memory"`
++	Temperatures           []ThermalZone     `json:"temperatures"`
++	WifiTemperatures       []WifiTemperature `json:"wifi_temperatures,omitempty"`
++	Network                NetworkInfo       `json:"network"`
++	Error                  string            `json:"error,omitempty"`
+ }
+ 
+ type Store struct {
+diff --git a/network.go b/network.go
+new file mode 100644
+index 0000000..40fb96c
+--- /dev/null
++++ b/network.go
+@@ -0,0 +1,244 @@
++package main
++
++import (
++	"context"
++	"fmt"
++	"log"
++	"math"
++	"os/exec"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++const (
++	ssdkShellPath    = "/usr/sbin/ssdk_sh"
++	thermalToolPath  = "/usr/sbin/thermaltool"
++	commandTimeout   = 5 * time.Second
++	portNameTemplate = "网口%d"
++)
++
++var (
++	monitorPortIDs = []int{1, 2, 3, 4}
++	wifiRadios     = []string{"wifi0", "wifi1"}
++
++	linkStatusRe  = regexp.MustCompile(`\[Status\]:(ENABLE|DISABLE)`)
++	linkSpeedRe   = regexp.MustCompile(`\[speed\]:(\d+)\(Mbps\)`)
++	rxGoodByteRe  = regexp.MustCompile(`RxGoodByte\s+<0x([0-9a-fA-F]+)>`)
++	txByteRe      = regexp.MustCompile(`TxByte\s+<0x([0-9a-fA-F]+)>`)
++	wifiTempValue = regexp.MustCompile(`sensor temperature:\s*(-?\d+(?:\.\d+)?)`)
++)
++
++// commandRunner abstracts command execution so collection logic can be tested
++// without ssdk_sh or the Wi-Fi thermal tool present.
++type commandRunner func(name string, args []string, stdin string) (string, error)
++
++func runCommand(name string, args []string, stdin string) (string, error) {
++	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
++	defer cancel()
++
++	cmd := exec.CommandContext(ctx, name, args...)
++	if stdin != "" {
++		cmd.Stdin = strings.NewReader(stdin)
++	}
++	output, err := cmd.CombinedOutput()
++	if err != nil {
++		if ctx.Err() != nil {
++			return string(output), fmt.Errorf("%s: %w", name, ctx.Err())
++		}
++		return string(output), fmt.Errorf("%s: %w", name, err)
++	}
++	return string(output), nil
++}
++
++// NetworkInfo is the per-port link state and throughput snapshot exposed via
++// /metrics.json.
++type NetworkInfo struct {
++	Ports       []PortTraffic `json:"ports"`
++	TotalRxMbps float64       `json:"total_rx_mbps"`
++	TotalTxMbps float64       `json:"total_tx_mbps"`
++}
++
++// PortTraffic holds one physical switch port's state. Speeds are in Mbps.
++type PortTraffic struct {
++	ID            int     `json:"id"`
++	Name          string  `json:"name"`
++	Link          bool    `json:"link"`
++	LinkSpeedMbps int     `json:"link_speed_mbps"`
++	RxMbps        float64 `json:"rx_mbps"`
++	TxMbps        float64 `json:"tx_mbps"`
++}
++
++// WifiTemperature is the current Tj temperature reported by one Wi-Fi radio.
++type WifiTemperature struct {
++	Radio   string  `json:"radio"`
++	Celsius float64 `json:"celsius"`
++}
++
++// portReading is raw, unparsed SSDK output for one port.
++type portReading struct {
++	ID        int
++	Link      bool
++	SpeedMbps int
++	RxBytes   uint64
++	TxBytes   uint64
++}
++
++type portCounterValue struct {
++	Rx uint64
++	Tx uint64
++}
++
++// networkSample keeps the previous counters so rates can be derived from deltas.
++type networkSample struct {
++	Time     time.Time
++	Counters map[int]portCounterValue
++}
++
++// ssdkQuery builds the interactive script fed to ssdk_sh. Only read-only
++// commands are used: link state, negotiated speed and hardware MIB counters.
++func ssdkQuery(ports []int) string {
++	var b strings.Builder
++	for _, id := range ports {
++		fmt.Fprintf(&b, "port linkstatus get %d\n", id)
++		fmt.Fprintf(&b, "port speed get %d\n", id)
++		fmt.Fprintf(&b, "mib counter get %d\n", id)
++	}
++	b.WriteString("quit\n")
++	return b.String()
++}
++
++// parseSSDKPorts extracts one reading per requested port, in request order.
++func parseSSDKPorts(output string, ports []int) ([]portReading, error) {
++	statusMatches := linkStatusRe.FindAllStringSubmatch(output, -1)
++	speedMatches := linkSpeedRe.FindAllStringSubmatch(output, -1)
++	rxMatches := rxGoodByteRe.FindAllStringSubmatch(output, -1)
++	txMatches := txByteRe.FindAllStringSubmatch(output, -1)
++
++	n := len(ports)
++	if len(statusMatches) < n || len(speedMatches) < n || len(rxMatches) < n || len(txMatches) < n {
++		return nil, fmt.Errorf(
++			"ssdk output incomplete: status=%d speed=%d rx=%d tx=%d, need %d",
++			len(statusMatches), len(speedMatches), len(rxMatches), len(txMatches), n,
++		)
++	}
++
++	readings := make([]portReading, 0, n)
++	for i, id := range ports {
++		speed, err := strconv.Atoi(speedMatches[i][1])
++		if err != nil {
++			return nil, fmt.Errorf("parse speed for port %d: %w", id, err)
++		}
++		rx, err := strconv.ParseUint(rxMatches[i][1], 16, 64)
++		if err != nil {
++			return nil, fmt.Errorf("parse rx bytes for port %d: %w", id, err)
++		}
++		tx, err := strconv.ParseUint(txMatches[i][1], 16, 64)
++		if err != nil {
++			return nil, fmt.Errorf("parse tx bytes for port %d: %w", id, err)
++		}
++		readings = append(readings, portReading{
++			ID:        id,
++			Link:      statusMatches[i][1] == "ENABLE",
++			SpeedMbps: speed,
++			RxBytes:   rx,
++			TxBytes:   tx,
++		})
++	}
++	return readings, nil
++}
++
++// collectNetwork reads the four switch ports and converts counter deltas into
++// Mbps. Collection failures are logged and leave the previous counters intact,
++// so the next successful sample still reports the average over the gap.
++func collectNetwork(previous networkSample, now time.Time, run commandRunner) (NetworkInfo, networkSample) {
++	output, err := run(ssdkShellPath, nil, ssdkQuery(monitorPortIDs))
++	if err != nil {
++		log.Printf("network metrics: %v", err)
++		return NetworkInfo{Ports: []PortTraffic{}}, previous
++	}
++	readings, err := parseSSDKPorts(output, monitorPortIDs)
++	if err != nil {
++		log.Printf("network metrics: %v", err)
++		return NetworkInfo{Ports: []PortTraffic{}}, previous
++	}
++	return buildNetworkInfo(readings, previous, now)
++}
++
++// buildNetworkInfo is pure so throughput math can be unit tested.
++func buildNetworkInfo(readings []portReading, previous networkSample, now time.Time) (NetworkInfo, networkSample) {
++	next := networkSample{
++		Time:     now,
++		Counters: make(map[int]portCounterValue, len(readings)),
++	}
++	elapsed := 0.0
++	if !previous.Time.IsZero() && now.After(previous.Time) {
++		elapsed = now.Sub(previous.Time).Seconds()
++	}
++
++	info := NetworkInfo{Ports: make([]PortTraffic, 0, len(readings))}
++	for _, r := range readings {
++		next.Counters[r.ID] = portCounterValue{Rx: r.RxBytes, Tx: r.TxBytes}
++		port := PortTraffic{
++			ID:            r.ID,
++			Name:          fmt.Sprintf(portNameTemplate, r.ID),
++			Link:          r.Link,
++			LinkSpeedMbps: r.SpeedMbps,
++		}
++		if elapsed > 0 {
++			if prev, ok := previous.Counters[r.ID]; ok {
++				if r.RxBytes >= prev.Rx {
++					port.RxMbps = float64(r.RxBytes-prev.Rx) * 8 / 1e6 / elapsed
++				}
++				if r.TxBytes >= prev.Tx {
++					port.TxMbps = float64(r.TxBytes-prev.Tx) * 8 / 1e6 / elapsed
++				}
++			}
++		}
++		port.RxMbps = roundTo(port.RxMbps, 2)
++		port.TxMbps = roundTo(port.TxMbps, 2)
++		info.Ports = append(info.Ports, port)
++		info.TotalRxMbps += port.RxMbps
++		info.TotalTxMbps += port.TxMbps
++	}
++	info.TotalRxMbps = roundTo(info.TotalRxMbps, 2)
++	info.TotalTxMbps = roundTo(info.TotalTxMbps, 2)
++	return info, next
++}
++
++func roundTo(value float64, digits int) float64 {
++	scale := math.Pow(10, float64(digits))
++	return math.Round(value*scale) / scale
++}
++
++// collectWifiTemperatures reads the two radio temperatures from thermaltool.
++func collectWifiTemperatures(run commandRunner) []WifiTemperature {
++	temperatures := make([]WifiTemperature, 0, len(wifiRadios))
++	for _, radio := range wifiRadios {
++		output, err := run(thermalToolPath, []string{"-i", radio, "-get"}, "")
++		if err != nil {
++			log.Printf("wifi temperature %s: %v", radio, err)
++			continue
++		}
++		celsius, ok := parseWifiTemperature(output)
++		if !ok {
++			log.Printf("wifi temperature %s: sensor temperature not found", radio)
++			continue
++		}
++		temperatures = append(temperatures, WifiTemperature{Radio: radio, Celsius: celsius})
++	}
++	return temperatures
++}
++
++func parseWifiTemperature(output string) (float64, bool) {
++	match := wifiTempValue.FindStringSubmatch(output)
++	if match == nil {
++		return 0, false
++	}
++	celsius, err := strconv.ParseFloat(match[1], 64)
++	if err != nil {
++		return 0, false
++	}
++	return celsius, true
++}
+diff --git a/network_test.go b/network_test.go
+new file mode 100644
+index 0000000..7d10617
+--- /dev/null
++++ b/network_test.go
+@@ -0,0 +1,286 @@
++package main
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++const ssdkSampleOutput = ` SSDK Init OK!
++dev0@qca>port linkstatus get 1
++[Status]:ENABLE
++operation done.
++
++dev0@qca>port speed get 1
++[speed]:2500(Mbps)
++operation done.
++
++dev0@qca>mib counter get 1
++
++[MIB Counter]
++RxGoodByte    <0x0000000000000a>  RxBadByte     <0x00000000000000>  
++TxByte        <0x00000000000014>  TxCollision   <0x00000000000000>  
++operation done.
++
++dev0@qca>port linkstatus get 2
++[Status]:ENABLE
++operation done.
++
++dev0@qca>port speed get 2
++[speed]:2500(Mbps)
++operation done.
++
++dev0@qca>mib counter get 2
++
++[MIB Counter]
++RxGoodByte    <0x00000000000010>  RxBadByte     <0x00000000000000>  
++TxByte        <0x00000000000011>  TxCollision   <0x00000000000000>  
++operation done.
++
++dev0@qca>port linkstatus get 3
++[Status]:DISABLE
++operation done.
++
++dev0@qca>port speed get 3
++[speed]:10(Mbps)
++operation done.
++
++dev0@qca>mib counter get 3
++
++[MIB Counter]
++RxGoodByte    <0x00000000000000>  RxBadByte     <0x00000000000000>  
++TxByte        <0x00000000000000>  TxCollision   <0x00000000000000>  
++operation done.
++
++dev0@qca>port linkstatus get 4
++[Status]:ENABLE
++operation done.
++
++dev0@qca>port speed get 4
++[speed]:10(Mbps)
++operation done.
++
++dev0@qca>mib counter get 4
++
++[MIB Counter]
++RxGoodByte    <0x00000000000020>  RxBadByte     <0x00000000000000>  
++TxByte        <0x00000000000021>  TxCollision   <0x00000000000000>  
++operation done.
++
++dev0@qca>quit
++`
++
++func TestSSDKQueryIncludesAllPortReads(t *testing.T) {
++	query := ssdkQuery([]int{1, 2, 3, 4})
++	for _, port := range []int{1, 2, 3, 4} {
++		for _, want := range []string{
++			fmt.Sprintf("port linkstatus get %d\n", port),
++			fmt.Sprintf("port speed get %d\n", port),
++			fmt.Sprintf("mib counter get %d\n", port),
++		} {
++			if !strings.Contains(query, want) {
++				t.Fatalf("query missing %q:\n%s", want, query)
++			}
++		}
++	}
++	if !strings.HasSuffix(query, "quit\n") {
++		t.Fatalf("query should end with quit: %q", query)
++	}
++}
++
++func TestParseSSDKPorts(t *testing.T) {
++	ports := []int{1, 2, 3, 4}
++	readings, err := parseSSDKPorts(ssdkSampleOutput, ports)
++	if err != nil {
++		t.Fatalf("parseSSDKPorts returned error: %v", err)
++	}
++	if len(readings) != 4 {
++		t.Fatalf("got %d readings, want 4", len(readings))
++	}
++
++	want := []portReading{
++		{ID: 1, Link: true, SpeedMbps: 2500, RxBytes: 0x0a, TxBytes: 0x14},
++		{ID: 2, Link: true, SpeedMbps: 2500, RxBytes: 0x10, TxBytes: 0x11},
++		{ID: 3, Link: false, SpeedMbps: 10, RxBytes: 0, TxBytes: 0},
++		{ID: 4, Link: true, SpeedMbps: 10, RxBytes: 0x20, TxBytes: 0x21},
++	}
++	for i, w := range want {
++		if readings[i] != w {
++			t.Fatalf("reading[%d] = %+v, want %+v", i, readings[i], w)
++		}
++	}
++}
++
++func TestParseSSDKPortsRejectsIncompleteOutput(t *testing.T) {
++	truncated := strings.Split(ssdkSampleOutput, "dev0@qca>port linkstatus get 4")[0]
++	if _, err := parseSSDKPorts(truncated, []int{1, 2, 3, 4}); err == nil {
++		t.Fatal("expected error for truncated ssdk output")
++	}
++
++	badSpeed := strings.Replace(ssdkSampleOutput, "[speed]:2500(Mbps)", "[speed]:fast", 1)
++	if _, err := parseSSDKPorts(badSpeed, []int{1, 2, 3, 4}); err == nil {
++		t.Fatal("expected error for malformed speed entry")
++	}
++}
++
++func TestBuildNetworkInfo(t *testing.T) {
++	previous := networkSample{
++		Time: time.Unix(100, 0),
++		Counters: map[int]portCounterValue{
++			1: {Rx: 1000, Tx: 2000},
++			2: {Rx: 500, Tx: 500},
++		},
++	}
++	now := time.Unix(102, 0)
++	readings := []portReading{
++		{ID: 1, Link: true, SpeedMbps: 2500, RxBytes: 1000 + 2500000, TxBytes: 2000 + 1250000},
++		{ID: 2, Link: true, SpeedMbps: 2500, RxBytes: 500, TxBytes: 500 + 500000},
++		{ID: 3, Link: false, SpeedMbps: 10, RxBytes: 999, TxBytes: 999},
++		{ID: 4, Link: true, SpeedMbps: 2500, RxBytes: 100, TxBytes: 100},
++	}
++
++	info, next := buildNetworkInfo(readings, previous, now)
++	if len(info.Ports) != 4 {
++		t.Fatalf("got %d ports, want 4", len(info.Ports))
++	}
++	if info.Ports[0].RxMbps != 10 || info.Ports[0].TxMbps != 5 {
++		t.Fatalf("port 1 rates = %+v, want 10/5 Mbps", info.Ports[0])
++	}
++	if info.Ports[1].RxMbps != 0 || info.Ports[1].TxMbps != 2 {
++		t.Fatalf("port 2 rates = %+v, want 0/2 Mbps", info.Ports[1])
++	}
++	if info.Ports[2].RxMbps != 0 || info.Ports[2].TxMbps != 0 {
++		t.Fatalf("new port rates = %+v, want 0/0", info.Ports[2])
++	}
++	if info.Ports[2].Name != "网口3" || info.Ports[2].Link {
++		t.Fatalf("unexpected port 3 metadata: %+v", info.Ports[2])
++	}
++	if info.TotalRxMbps != 10 || info.TotalTxMbps != 7 {
++		t.Fatalf("totals = %.2f/%.2f, want 10/7", info.TotalRxMbps, info.TotalTxMbps)
++	}
++	if next.Counters[1].Rx != 1000+2500000 || next.Counters[4].Tx != 100 {
++		t.Fatalf("next counters = %+v", next.Counters)
++	}
++	if !next.Time.Equal(now) {
++		t.Fatalf("next time = %v, want %v", next.Time, now)
++	}
++}
++
++func TestBuildNetworkInfoHandlesCounterReset(t *testing.T) {
++	previous := networkSample{
++		Time:     time.Unix(100, 0),
++		Counters: map[int]portCounterValue{1: {Rx: 5000, Tx: 5000}},
++	}
++	readings := []portReading{{ID: 1, Link: true, SpeedMbps: 2500, RxBytes: 10, TxBytes: 20}}
++	info, _ := buildNetworkInfo(readings, previous, time.Unix(101, 0))
++	if info.Ports[0].RxMbps != 0 || info.Ports[0].TxMbps != 0 {
++		t.Fatalf("counter reset should yield 0 rates, got %+v", info.Ports[0])
++	}
++}
++
++func TestCollectNetworkWithSuccess(t *testing.T) {
++	previous := networkSample{
++		Time:     time.Unix(100, 0),
++		Counters: map[int]portCounterValue{1: {Rx: 0x0a - 0, Tx: 0x14 - 0}},
++	}
++	runner := func(name string, args []string, stdin string) (string, error) {
++		if name != ssdkShellPath || !strings.Contains(stdin, "mib counter get 4") {
++			t.Fatalf("unexpected runner call: %s %v %q", name, args, stdin)
++		}
++		return ssdkSampleOutput, nil
++	}
++	info, next := collectNetwork(previous, time.Unix(102, 0), runner)
++	if len(info.Ports) != 4 || info.Ports[1].LinkSpeedMbps != 2500 {
++		t.Fatalf("unexpected network info: %+v", info)
++	}
++	if next.Counters[4].Rx != 0x20 {
++		t.Fatalf("unexpected next counters: %+v", next.Counters)
++	}
++}
++
++func TestCollectNetworkHandlesErrors(t *testing.T) {
++	previous := networkSample{Time: time.Unix(100, 0), Counters: map[int]portCounterValue{1: {Rx: 1, Tx: 2}}}
++	failing := func(string, []string, string) (string, error) { return "", fmt.Errorf("boom") }
++	info, next := collectNetwork(previous, time.Unix(101, 0), failing)
++	if len(info.Ports) != 0 {
++		t.Fatalf("expected empty ports on error, got %+v", info.Ports)
++	}
++	if next.Time != previous.Time || next.Counters[1].Rx != 1 {
++		t.Fatalf("previous sample should be preserved, got %+v", next)
++	}
++
++	garbled := func(string, []string, string) (string, error) { return "nonsense", nil }
++	if _, next := collectNetwork(previous, time.Unix(101, 0), garbled); next.Time != previous.Time {
++		t.Fatalf("parse failure should preserve previous sample")
++	}
++}
++
++func TestParseWifiTemperature(t *testing.T) {
++	output := `Thermal stats for wifi0
++  sensor temperature: 55, current level: 0
++  level: 0, entry count: 0`
++	celsius, ok := parseWifiTemperature(output)
++	if !ok || celsius != 55 {
++		t.Fatalf("parseWifiTemperature = %v, %v; want 55, true", celsius, ok)
++	}
++	if _, ok := parseWifiTemperature("no sensor here"); ok {
++		t.Fatal("expected parse failure")
++	}
++}
++
++func TestCollectWifiTemperatures(t *testing.T) {
++	seen := make([]string, 0, 2)
++	runner := func(name string, args []string, stdin string) (string, error) {
++		if name != thermalToolPath || len(args) != 3 || args[0] != "-i" || args[2] != "-get" {
++			t.Fatalf("unexpected runner call: %s %v", name, args)
++		}
++		seen = append(seen, args[1])
++		switch args[1] {
++		case "wifi0":
++			return "Thermal stats for wifi0\n  sensor temperature: 55, current level: 0\n", nil
++		case "wifi1":
++			return "Thermal stats for wifi1\n  sensor temperature: 63, current level: 0\n", nil
++		default:
++			return "", fmt.Errorf("unexpected radio %s", args[1])
++		}
++	}
++
++	temps := collectWifiTemperatures(runner)
++	if len(temps) != 2 {
++		t.Fatalf("got %d temperatures, want 2", len(temps))
++	}
++	if temps[0].Radio != "wifi0" || temps[0].Celsius != 55 || temps[1].Radio != "wifi1" || temps[1].Celsius != 63 {
++		t.Fatalf("unexpected temperatures: %+v", temps)
++	}
++	if len(seen) != 2 || seen[0] != "wifi0" || seen[1] != "wifi1" {
++		t.Fatalf("unexpected radio query order: %v", seen)
++	}
++}
++
++func TestCollectWifiTemperaturesSkipsFailures(t *testing.T) {
++	runner := func(name string, args []string, stdin string) (string, error) {
++		if args[1] == "wifi0" {
++			return "", fmt.Errorf("no such device")
++		}
++		return "Thermal stats for wifi1\n  sensor temperature: 60, current level: 0\n", nil
++	}
++	temps := collectWifiTemperatures(runner)
++	if len(temps) != 1 || temps[0].Radio != "wifi1" || temps[0].Celsius != 60 {
++		t.Fatalf("unexpected temperatures: %+v", temps)
++	}
++}
++
++func TestRunCommand(t *testing.T) {
++	output, err := runCommand("sh", []string{"-c", "cat"}, "hello")
++	if err != nil {
++		t.Fatalf("runCommand returned error: %v", err)
++	}
++	if output != "hello" {
++		t.Fatalf("output = %q, want hello", output)
++	}
++
++	if _, err := runCommand("sh", []string{"-c", "exit 3"}, ""); err == nil {
++		t.Fatal("expected error for non-zero exit")
++	}
++}
+diff --git a/web/index.html b/web/index.html
+index bc7c495..c558504 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -231,7 +231,7 @@
+       min-height: 0;
+       display: grid;
+       grid-template-columns: minmax(360px, .95fr) minmax(360px, 1fr) minmax(360px, 1fr);
+-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
++      grid-template-rows: repeat(3, minmax(0, 1fr));
+       gap: clamp(10px, 1vw, 16px);
+     }
+ 
+@@ -259,7 +259,7 @@
+     .panel > * { position: relative; }
+ 
+     .summary {
+-      grid-row: 1 / 3;
++      grid-row: 1 / 4;
+       display: grid;
+       grid-template-rows: auto minmax(260px, 1fr) auto;
+       gap: 12px;
+@@ -315,7 +315,7 @@
+ 
+     .stat-row {
+       display: grid;
+-      grid-template-columns: repeat(3, minmax(0, 1fr));
++      grid-template-columns: repeat(2, minmax(0, 1fr));
+       gap: 10px;
+     }
+ 
+@@ -339,6 +339,78 @@
+       white-space: nowrap;
+     }
+ 
++    #wifi-temp-small {
++      font-size: clamp(15px, 1.15vw, 22px);
++    }
++
++    .network-panel {
++      grid-column: 2 / 4;
++    }
++
++    .network-body {
++      display: grid;
++      grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
++      gap: 10px;
++      min-height: 0;
++    }
++
++    .port-grid {
++      display: grid;
++      grid-template-columns: repeat(2, minmax(0, 1fr));
++      gap: 8px;
++      min-height: 0;
++    }
++
++    .port-card {
++      min-width: 0;
++      border: 1px solid rgba(53,212,255,.16);
++      border-radius: 8px;
++      background: rgba(3, 10, 22, .52);
++      padding: 8px 10px;
++      display: grid;
++      gap: 3px;
++      align-content: center;
++    }
++
++    .port-head {
++      display: flex;
++      align-items: center;
++      justify-content: space-between;
++      gap: 6px;
++    }
++
++    .port-name {
++      font-size: 12px;
++      font-weight: 760;
++      color: #dcf7ff;
++    }
++
++    .port-link {
++      font-size: 11px;
++      color: var(--muted);
++      white-space: nowrap;
++    }
++
++    .port-link.up { color: var(--green); }
++    .port-link.down { color: var(--muted); }
++
++    .port-rate {
++      font-size: 12px;
++      color: var(--muted);
++      white-space: nowrap;
++      overflow: hidden;
++      text-overflow: ellipsis;
++    }
++
++    .port-rate b {
++      color: var(--text);
++      font-weight: 700;
++    }
++
++    .network-body .chart {
++      min-height: 110px;
++    }
++
+     .fallback {
+       display: none;
+       position: fixed;
+@@ -370,6 +442,9 @@
+         grid-template-columns: 1fr 1fr;
+         grid-template-rows: auto;
+       }
++      .network-panel {
++        grid-column: 1 / -1;
++      }
+       .summary {
+         grid-column: 1 / -1;
+         grid-row: auto;
+@@ -387,6 +462,9 @@
+       .summary { min-height: auto; grid-template-rows: auto 320px auto; }
+       .panel { min-height: 280px; }
+       .stat-row { grid-template-columns: 1fr; }
++      .network-panel { grid-column: auto; }
++      .network-body { grid-template-columns: 1fr; }
++      .port-grid { grid-template-columns: 1fr 1fr; }
+     }
+   </style>
+ </head>
+@@ -424,6 +502,7 @@
+         <div class="stat-row">
+           <div class="mini-stat"><div class="label">内存占用</div><div class="value" id="mem-small">--</div></div>
+           <div class="mini-stat"><div class="label">最高温度</div><div class="value" id="temp-small">--</div></div>
++          <div class="mini-stat"><div class="label">WiFi 温度</div><div class="value" id="wifi-temp-small">--</div></div>
+           <div class="mini-stat"><div class="label">采样数</div><div class="value" id="sample-count">0</div></div>
+         </div>
+       </section>
+@@ -438,6 +517,14 @@
+         <div class="chart" id="memory-line"></div>
+       </section>
+ 
++      <section class="panel card network-panel" id="network-panel">
++        <div class="section-title"><h2>网口速率</h2><span class="meta" id="net-meta">--</span></div>
++        <div class="network-body">
++          <div class="port-grid" id="port-grid"></div>
++          <div class="chart" id="net-line"></div>
++        </div>
++      </section>
++
+       <section class="panel card">
+         <div class="section-title"><h2>峰值温度</h2><span class="meta">最高温区历史</span></div>
+         <div class="chart" id="temp-line"></div>
+@@ -476,10 +563,13 @@
+       fallback: $("fallback"),
+       memSmall: $("mem-small"),
+       tempSmall: $("temp-small"),
++      wifiTempSmall: $("wifi-temp-small"),
+       sampleCount: $("sample-count"),
+       lastUpdate: $("last-update"),
+       memMeta: $("mem-meta"),
+       zoneMeta: $("zone-meta"),
++      netMeta: $("net-meta"),
++      portGrid: $("port-grid"),
+       endpointLabel: null
+     };
+ 
+@@ -529,7 +619,7 @@
+     }
+ 
+     function maxTemp(sample) {
+-      const temps = sample?.temperatures || [];
++      const temps = [...(sample?.temperatures || []), ...(sample?.wifi_temperatures || [])];
+       return temps.reduce((max, zone) => Math.max(max, Number(zone.celsius) || 0), 0);
+     }
+ 
+@@ -559,6 +649,68 @@
+       };
+     }
+ 
++    function multiTooltip(unit) {
++      return {
++        trigger: "axis",
++        backgroundColor: "rgba(4, 12, 26, .96)",
++        borderColor: "rgba(53, 212, 255, .42)",
++        textStyle: { color: "#e9f8ff" },
++        axisPointer: { lineStyle: { color: "#35d4ff" } },
++        formatter(params) {
++          const list = Array.isArray(params) ? params : [params];
++          if (!list.length) return "";
++          const lines = list.map(p => `${p.marker}${p.seriesName}: <b>${Number(p.value).toFixed(1)}${unit}</b>`);
++          return `${list[0].axisValue}<br>${lines.join("<br>")}`;
++        }
++      };
++    }
++
++    function formatRate(value) {
++      const n = Number(value);
++      if (!Number.isFinite(n)) return "--";
++      return n >= 1000 ? (n / 1000).toFixed(2) + " Gbps" : n.toFixed(1) + " Mbps";
++    }
++
++    function formatLinkSpeed(port) {
++      if (!port?.link) return "未连接";
++      const speed = Number(port.link_speed_mbps) || 0;
++      return speed >= 1000 ? (speed / 1000) + " Gbps" : speed + " Mbps";
++    }
++
++    function renderPorts(network) {
++      const ports = network?.ports || [];
++      els.portGrid.replaceChildren(...ports.map(port => {
++        const card = document.createElement("div");
++        card.className = "port-card";
++
++        const head = document.createElement("div");
++        head.className = "port-head";
++        const name = document.createElement("span");
++        name.className = "port-name";
++        name.textContent = port.name || ("网口" + port.id);
++        const link = document.createElement("span");
++        link.className = "port-link " + (port.link ? "up" : "down");
++        link.textContent = formatLinkSpeed(port);
++        head.append(name, link);
++
++        const rx = document.createElement("div");
++        rx.className = "port-rate";
++        const rxValue = document.createElement("b");
++        rxValue.textContent = formatRate(port.rx_mbps);
++        rx.append("↓ ", rxValue);
++
++        const tx = document.createElement("div");
++        tx.className = "port-rate";
++        const txValue = document.createElement("b");
++        txValue.textContent = formatRate(port.tx_mbps);
++        tx.append("↑ ", txValue);
++
++        card.append(head, rx, tx);
++        return card;
++      }));
++      els.netMeta.textContent = `↓ ${formatRate(network?.total_rx_mbps)} · ↑ ${formatRate(network?.total_tx_mbps)}`;
++    }
++
+     function initCharts() {
+       if (!window.echarts) {
+         els.fallback.classList.add("show");
+@@ -642,6 +794,19 @@
+         }]
+       });
+ 
++      state.charts.netLine = echarts.init($("net-line"), dark, { renderer: "canvas" });
++      state.charts.netLine.setOption({
++        backgroundColor: "transparent",
++        grid: { left: 46, right: 14, top: 12, bottom: 24 },
++        xAxis: { type: "category", boundaryGap: false, data: [], axisLabel: { color: "#7991a8" }, axisLine: { lineStyle: { color: "rgba(124,158,190,.22)" } }, axisTick: { show: false } },
++        yAxis: { type: "value", min: 0, ...axisStyle() },
++        tooltip: multiTooltip(" Mbps"),
++        series: [
++          { name: "下行", type: "line", smooth: true, showSymbol: false, data: [], lineStyle: { color: "#35d4ff", width: 2 } },
++          { name: "上行", type: "line", smooth: true, showSymbol: false, data: [], lineStyle: { color: "#24f2a9", width: 2 } }
++        ]
++      });
++
+       addEventListener("resize", resizeCharts);
+     }
+ 
+@@ -703,23 +868,49 @@
+       const cpuData = state.samples.map(s => Number(s.cpu?.usage_percent) || 0);
+       const memData = state.samples.map(s => Number(s.memory?.usage_percent) || 0);
+       const tempData = state.samples.map(s => maxTemp(s));
++      const netRxData = state.samples.map(s => Number(s.network?.total_rx_mbps) || 0);
++      const netTxData = state.samples.map(s => Number(s.network?.total_tx_mbps) || 0);
++      const wifiTemps = data.wifi_temperatures || [];
+ 
+       els.memSmall.textContent = formatPercent(memUsage);
+       els.tempSmall.textContent = formatTemp(peak);
++      els.wifiTempSmall.textContent = wifiTemps.length
++        ? wifiTemps.map(w => `${Number(w.celsius).toFixed(0)}°`).join(" / ")
++        : "--";
+       els.sampleCount.textContent = state.samples.length;
+       els.lastUpdate.textContent = data?.time ? new Date(data.time * 1000).toLocaleTimeString() : new Date().toLocaleTimeString();
+       els.memMeta.textContent = `${(Number(mem.used_mb) || 0).toFixed(0)} / ${(Number(mem.total_mb) || 0).toFixed(0)} MB`;
+-      els.zoneMeta.textContent = `${(data.temperatures || []).length} 个分区`;
++      els.zoneMeta.textContent = `${(data.temperatures || []).length} 个分区${wifiTemps.length ? ` + ${wifiTemps.length} 路 WiFi` : ""}`;
++      renderPorts(data.network);
+ 
+       state.charts.cpuGauge?.setOption({ series: [{ progress: { itemStyle: { color: cpu > 80 ? "#ff5573" : cpu > 55 ? "#ffc857" : "#35d4ff" } }, data: [{ value: Number(cpu.toFixed(1)), name: "CPU 占用率" }] }] });
+       state.charts.cpuLine?.setOption({ xAxis: { data: labels }, yAxis: dynamicAxisRange(cpuData, { minSpan: 8 }), tooltip: tooltip("%"), series: [{ name: "CPU", data: cpuData, ...chartSeries("#35d4ff", "rgba(53,212,255,.22)") }] });
+       state.charts.memoryLine?.setOption({ xAxis: { data: labels }, yAxis: dynamicAxisRange(memData, { minSpan: 2, minPadding: .2 }), tooltip: tooltip("%"), series: [{ name: "Memory", data: memData, ...chartSeries("#24f2a9", "rgba(36,242,169,.18)") }] });
+       state.charts.tempLine?.setOption({ xAxis: { data: labels }, yAxis: dynamicAxisRange(tempData, { minSpan: 4, minPadding: .4 }), tooltip: tooltip("°C"), series: [{ name: "峰值温度", data: tempData, ...chartSeries("#ffc857", "rgba(255,200,87,.18)") }] });
++      state.charts.netLine?.setOption({
++        xAxis: { data: labels },
++        yAxis: dynamicAxisRange([...netRxData, ...netTxData], { minSpan: 10, minPadding: 1 }),
++        series: [
++          { name: "下行", data: netRxData },
++          { name: "上行", data: netTxData }
++        ]
++      });
+ 
+       const zones = data.temperatures || [];
++      const zoneBars = zones.map(z => ({
++        label: z.zone?.replace("thermal_zone", "Z") || "zone",
++        value: Number(z.celsius) || 0,
++        zone: z
++      }));
++      const wifiBars = wifiTemps.map(w => ({
++        label: w.radio,
++        value: Number(w.celsius) || 0,
++        zone: { zone: w.radio, type: "WiFi 射频温度", celsius: w.celsius }
++      }));
++      const allBars = [...zoneBars, ...wifiBars];
+       state.charts.zoneBar?.setOption({
+-        xAxis: { data: zones.map(z => z.zone?.replace("thermal_zone", "Z") || "zone") },
+-        series: [{ data: zones.map(z => ({ value: Number(z.celsius) || 0, zone: z })) }]
++        xAxis: { data: allBars.map(bar => bar.label) },
++        series: [{ data: allBars.map(({ label, ...rest }) => rest) }]
+       });
+       resizeCharts();
+     }
